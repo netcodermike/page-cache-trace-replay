@@ -1,0 +1,11 @@
+{
+  "command": [
+    "{native}"
+  ],
+  "sample": "sample.txt",
+  "invalid": "invalid.txt",
+  "expected": "Frames: 3 | References: 9\nstep\tpage\tFIFO\tLRU\n1\t2\tmiss\tmiss\n2\t7\tmiss\tmiss\n3\t2\thit\thit\n4\t9\tmiss\tmiss\n5\t1\tmiss:2\tmiss:7\n6\t7\thit\tmiss:2\n7\t3\tmiss:7\tmiss:9\n8\t2\tmiss:9\tmiss:1\n9\t1\thit\tmiss:7\nFIFO: 3 hits, 6 misses\nLRU: 1 hits, 8 misses\n",
+  "arguments": [
+    "3"
+  ]
+}
