@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parent
 schema = json.loads((root / "check.json").read_text(encoding="utf-8"))
@@ -47,8 +48,8 @@ def command():
         tools["{bash}"] = str(Path(git).resolve().parents[1] / "bin/bash.exe")
     return [tools.get(element, element) for element in schema["command"]]
 
-def run(fixture):
-    return subprocess.run([*command(), fixture, *schema["arguments"]], cwd=root, capture_output=True,
+def run(fixture, *flags):
+    return subprocess.run([*command(), fixture, *schema["arguments"], *flags], cwd=root, capture_output=True,
                           text=True, encoding="utf-8", timeout=45)
 
 if __name__ == "__main__":
@@ -58,4 +59,14 @@ if __name__ == "__main__":
     assert sample.stdout == schema['expected'], sample.stdout
     invalid = run(schema["invalid"])
     assert invalid.returncode == 2 and invalid.stderr, invalid.stdout
-    print("Sample and invalid input checks passed.")
+    with TemporaryDirectory() as folder:
+        trace = Path(folder) / "Windows trace.txt"
+        trace.write_bytes(b"\xef\xbb\xbf " + (root / schema["sample"]).read_bytes())
+        summary = run(trace, "--summary")
+    assert summary.returncode == 0, summary.stderr
+    assert summary.stdout.splitlines() == [
+        "Frames: 3 | References: 9",
+        "FIFO: 3 hits, 6 misses, 3 evictions, 33.33% hit rate",
+        "LRU: 1 hits, 8 misses, 5 evictions, 11.11% hit rate",
+    ], summary.stdout
+    print("Sample, UTF-8 BOM, summary and invalid input checks passed.")

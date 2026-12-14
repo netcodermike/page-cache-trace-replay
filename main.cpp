@@ -1,6 +1,7 @@
 #include <charconv>
 #include <cstdint>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <iterator>
 #include <list>
@@ -38,6 +39,7 @@ public:
         ++misses_;
         std::string action = "miss";
         if (positions_.size() == capacity_) {
+            ++evictions_;
             const Page victim = positions_.front();
             positions_.pop_front();
             members_.erase(victim);
@@ -50,6 +52,7 @@ public:
 
     std::size_t hits() const { return hits_; }
     std::size_t misses() const { return misses_; }
+    std::size_t evictions() const { return evictions_; }
 
 private:
     std::size_t capacity_;
@@ -58,6 +61,7 @@ private:
     std::unordered_map<Page, std::list<Page>::iterator> members_;
     std::size_t hits_ = 0;
     std::size_t misses_ = 0;
+    std::size_t evictions_ = 0;
 };
 
 static std::vector<Page> read_trace(const char *path) {
@@ -67,7 +71,14 @@ static std::vector<Page> read_trace(const char *path) {
     }
     std::vector<Page> references;
     std::string token;
+    bool first = true;
     while (file >> token) {
+        if (first && token.starts_with("\xEF\xBB\xBF")) {
+            token.erase(0, 3);
+            first = false;
+            if (token.empty()) continue;
+        }
+        first = false;
         references.push_back(number(token));
     }
     if (file.bad() || !file.eof() || references.empty()) {
@@ -76,10 +87,22 @@ static std::vector<Page> read_trace(const char *path) {
     return references;
 }
 
+static void print_totals(std::string_view name, const Cache& cache, bool summary) {
+    std::cout << name << ": " << cache.hits() << " hits, " << cache.misses() << " misses";
+    if (summary) {
+        const double rate = 100.0 * static_cast<double>(cache.hits()) /
+            static_cast<double>(cache.hits() + cache.misses());
+        std::cout << ", " << cache.evictions() << " evictions, "
+                  << std::fixed << std::setprecision(2) << rate << "% hit rate";
+    }
+    std::cout << '\n';
+}
+
 int main(int argc, char *argv[]) {
     try {
-        if (argc != 3) {
-            throw std::invalid_argument("Usage: cache-trace references.txt frames");
+        const bool summary = argc == 4 && std::string_view(argv[3]) == "--summary";
+        if (argc != 3 && !summary) {
+            throw std::invalid_argument("Usage: cache-trace references.txt frames [--summary]");
         }
         const Page capacity = number(argv[2]);
         if (capacity < 1 || capacity > 1024) {
@@ -89,13 +112,15 @@ int main(int argc, char *argv[]) {
         Cache fifo(static_cast<std::size_t>(capacity), false);
         Cache lru(static_cast<std::size_t>(capacity), true);
         std::cout << "Frames: " << capacity << " | References: " << trace.size() << '\n';
-        std::cout << "step\tpage\tFIFO\tLRU\n";
+        if (!summary) std::cout << "step\tpage\tFIFO\tLRU\n";
         for (std::size_t index = 0; index < trace.size(); ++index) {
             const Page page = trace[index];
-            std::cout << index + 1 << '\t' << page << '\t' << fifo.reference(page) << '\t' << lru.reference(page) << '\n';
+            const auto fifo_result = fifo.reference(page);
+            const auto lru_result = lru.reference(page);
+            if (!summary) std::cout << index + 1 << '\t' << page << '\t' << fifo_result << '\t' << lru_result << '\n';
         }
-        std::cout << "FIFO: " << fifo.hits() << " hits, " << fifo.misses() << " misses\n";
-        std::cout << "LRU: " << lru.hits() << " hits, " << lru.misses() << " misses\n";
+        print_totals("FIFO", fifo, summary);
+        print_totals("LRU", lru, summary);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 2;
